@@ -14,8 +14,10 @@ real files (Excel and PDF out of the box).
 - **Easy Telegram connection** - the bot token is read from the environment
   or a `.env` file (never committed). A fake in-memory client lets you test
   the whole bot without Telegram.
-- **Graph RAG slot** - `agent_bot_kit/rag` is reserved for a graph-based RAG
-  module (planned).
+- **Graph-based RAG** - `agent_bot_kit/rag` ingests documents, chunks them,
+  builds an entity/relation graph and a vector index, then answers questions
+  with a hybrid (graph + vector) search and numbered source citations. The
+  default embedder and answerer are local and free; both are pluggable.
 
 ## Quickstart
 
@@ -74,6 +76,76 @@ class DiceTool(Tool):
 Register it in the `ToolRegistry` (see `examples/report_bot.py`) and the bot
 exposes it as a `/dice` command automatically.
 
+## Graph-based RAG
+
+`agent_bot_kit.rag` is a small, dependency-free retrieval-augmented generation
+engine. Run the demo over the bundled sample documents:
+
+```bash
+python examples/rag_demo.py
+```
+
+Use it as a library:
+
+```python
+from agent_bot_kit.rag import GraphRAG, RagTool
+from agent_bot_kit.agent import Agent
+from agent_bot_kit.tools import ToolRegistry
+
+rag = GraphRAG()
+rag.ingest_directory("examples/rag_docs")       # .txt / .md / .rst files
+
+answer = rag.query("Which planet is closest to the Sun?")
+print(answer.render())                           # answer text + numbered sources
+print(answer.citations[0].doc_id)                # 'solar_system'
+
+# Expose the index to a bot/agent as the /ask command
+agent = Agent(ToolRegistry([RagTool(rag)]))
+print(agent.handle("/ask What is the Great Red Spot?").text)
+```
+
+How it works:
+
+1. **Ingestion** - `load_text`, `load_file`, `load_directory` read local text
+   and assign stable ids (files use their stem).
+2. **Chunking** - `chunk_text` splits sentences into chunks under a character
+   budget, re-using trailing sentences as overlap.
+3. **Embedding** - `HashingEmbedder` (default) hashes word and character
+   n-gram features into a fixed-size vector. It is deterministic, offline and
+   free. Pass any object matching the `Embedder` protocol to use a different
+   model (e.g. sentence-transformers or a hosted API).
+4. **Entity/relation graph** - `EntityRelationGraph` extracts capitalized
+   phrases and significant words as entities and connects entities that
+   co-occur in a chunk, keeping the supporting chunk ids on every edge.
+5. **Hybrid retrieval** - `GraphRAG.query` combines cosine similarity over
+   chunk vectors with a graph score from entity matching and one-hop
+   expansion, so a query naming an entity also reaches chunks that mention its
+   neighbours.
+6. **Answer + citations** - the default `ExtractiveAnswerer` quotes the
+   best-matching sentences and tags each with its citation number; the
+   `Answer` carries a `Citation` per source with `doc_id` and `chunk_index`.
+   Swap in an LLM via `CallableAnswerer(lambda question, contexts: ...)`
+   (use `build_prompt` to keep the citation ids).
+
+### Measuring retrieval quality
+
+`agent_bot_kit.rag.evaluate` runs a small query set and reports recall@k and
+MRR, which makes it easy to see the effect of changing documents, chunking or
+retrieval weights:
+
+```python
+from agent_bot_kit.rag import EvalQuery, evaluate
+
+report = evaluate(rag, [
+    EvalQuery("Which planet is closest to the Sun?", "solar_system"),
+    EvalQuery("How do you define a function in Python?", "python_basics"),
+], k=5)
+print(report["recall_at_k"], report["mrr"])
+```
+
+Tune the hybrid balance with `GraphRAG(vector_weight=..., graph_weight=...)`
+and the chunk size with `chunk_max_chars` / `chunk_overlap_chars`.
+
 ## Telegram connection details
 
 - `load_token()` reads `TELEGRAM_BOT_TOKEN` from the environment, then from
@@ -98,15 +170,14 @@ agent_bot_kit/
   agent.py         Agent + ToolOutput
   telegram_bot.py  BotApp, FakeTransport, token loading, polling
   tools/           Tool base, ExcelTool, PdfTool
-  rag/             reserved for graph-based RAG (planned)
+  rag/             graph-based RAG: documents, chunking, embeddings,
+                   entity graph, hybrid retriever, answerers, eval, RagTool
 examples/
   report_bot.py    example bot
+  rag_demo.py      end-to-end RAG demo + evaluation
+  rag_docs/        sample documents for the demo
 tests/
 ```
-
-## Roadmap
-
-- Graph-based RAG module in `agent_bot_kit/rag`.
 
 ## License
 
