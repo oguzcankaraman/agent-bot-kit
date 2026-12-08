@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-bot-kit"
+version = "0.1.0"
+description = "A minimal Python template for tool-using Telegram bots, with Excel and PDF generation tools."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["agent", "bot", "telegram", "tools", "excel", "pdf", "template"]
+dependencies = [
+    "openpyxl>=3.1",
+    "reportlab>=4.0",
+]
+
+[project.optional-dependencies]
+telegram = ["python-telegram-bot>=21"]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["agent_bot_kit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
